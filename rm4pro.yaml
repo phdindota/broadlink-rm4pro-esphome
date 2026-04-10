@@ -1,0 +1,60 @@
+esphome:
+  name: broadlink-rm4pro
+  friendly_name: Broadlink RM4 Pro
+  includes:
+    - ir_tx.h
+
+rtl87xx:
+  board: broadlink-rm4pro
+  family: rtl8720c
+
+logger:
+  level: INFO
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  platform: esphome
+
+status_led:
+  pin:
+    number: 7
+    inverted: true
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: 19
+      inverted: true
+      mode: INPUT_PULLUP
+    name: "Button"
+
+remote_receiver:
+  pin:
+    number: 18
+  dump: all
+  buffer_size: 2048
+  idle: 25ms
+
+button:
+  - platform: template
+    name: "Example IR Send"
+    on_press:
+      - lambda: |-
+          // Replace with your captured raw IR code
+          static const int16_t code[] = {
+            9042, -4464, 595, -530, 594, -1649, 597, -1642, 594, -1654,
+            593, -1652, 594, -1649, 598, -1641, 595, -527, 596, -1649,
+            597, -527, 597, -526, 597, -521, 602, -522, 601, -522,
+            602, -516, 596, -1648, 599, -524, 599, -1647, 599, -519,
+            594, -1649, 597, -528, 596, -1647, 599, -526, 597, -520,
+            593, -1650, 596, -529, 595, -1648, 598, -527, 597, -1647,
+            599, -519, 594, -1651, 595, -1651, 596
+          };
+          ir_send_raw(code, sizeof(code) / sizeof(code[0]));
