@@ -55,7 +55,7 @@ ltchiptool flash write -d /dev/ttyUSB0 .esphome/build/broadlink-rm4pro/.pioenvs/
 ## Installation
 
 ```bash
-git clone https://github.com/YOUR_USER/broadlink-rm4pro-esphome.git
+git clone https://github.com/phdindota/broadlink-rm4pro-esphome.git
 cd broadlink-rm4pro-esphome
 ./install.sh
 ```
