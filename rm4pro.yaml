@@ -18,6 +18,32 @@ wifi:
 api:
   encryption:
     key: !secret api_key
+  actions:
+    # Send an RF code as stored by HA's Broadlink integration ("b64:..." b1/b2/d7 codes)
+    - action: send_rf_code
+      variables:
+        code: string
+      then:
+        - lambda: 'id(rf).transmit_broadlink(code);'
+    # Send raw OOK timings (us, +on/-off) on a given frequency
+    - action: send_rf_raw
+      variables:
+        timings: int[]
+        mhz: float
+        repeat: int
+      then:
+        - lambda: |-
+            std::vector<int32_t> t(timings.begin(), timings.end());
+            id(rf).transmit_raw(t, mhz, repeat);
+    # Listen on a frequency (decodes appear in the logs / remote_receiver triggers)
+    - action: rf_receive
+      variables:
+        mhz: float
+      then:
+        - lambda: |-
+            id(rf).set_frequency(mhz);
+            id(rf).set_receive(true);
+            id(rf).start_rx(mhz);
 
 ota:
   platform: esphome
@@ -36,11 +62,21 @@ binary_sensor:
     name: "Button"
 
 remote_receiver:
-  pin:
-    number: 18
-  dump: all
-  buffer_size: 2048
-  idle: 25ms
+  - id: ir_rx
+    pin:
+      number: 18
+    dump: all
+    buffer_size: 2048
+    idle: 25ms
+  - id: rf_rx            # RF data from the BL3361-1 module (PA20)
+    pin:
+      number: 20
+      allow_other_uses: true
+    dump: [rc_switch]
+    tolerance: 35%
+    filter: 200us
+    idle: 6ms
+    buffer_size: 2048
 
 button:
   - platform: template
@@ -58,3 +94,41 @@ button:
             599, -519, 594, -1651, 595, -1651, 596
           };
           ir_send_raw(code, sizeof(code) / sizeof(code[0]));
+
+# ---------------------------------------------------------------- 315/433 MHz RF (components/rm4_rf)
+# Copy the components/ folder next to this file. See docs/RF_PROTOCOL.md.
+external_components:
+  - source:
+      type: local
+      path: components
+
+uart:
+  id: rf_uart
+  tx_pin: 14            # PA14 = UART0 TX -> RF module (needs PIN_SERIAL0_TX in board/broadlink-rm4pro.h)
+  rx_pin: 13            # PA13 = UART0 RX <- RF module ("rx0" pad)
+  baud_rate: 115200
+  parity: EVEN
+
+rm4_rf:
+  id: rf
+  uart_id: rf_uart
+  data_pin:
+    number: 20
+    allow_other_uses: true
+  receiver_id: rf_rx
+  frequency: 433.92MHz   # receive frequency
+  receive: false          # the receiver outputs noise when idle; enable with the "RF receive" switch
+  allow_out_of_band: false  # true: experimental 290-358 / 380-479 MHz (stock: 305-339.99 / 430-439.99)
+
+switch:
+  - platform: template
+    name: "RF receive"
+    optimistic: true
+    turn_on_action:
+      - lambda: |-
+          id(rf).set_receive(true);
+          id(rf).start_rx(id(rf).get_frequency());
+    turn_off_action:
+      - lambda: |-
+          id(rf).set_receive(false);
+          id(rf).stop();
