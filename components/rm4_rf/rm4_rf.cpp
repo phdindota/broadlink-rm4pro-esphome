@@ -92,7 +92,8 @@ bool RM4RF::command_(uint8_t cmd, const uint8_t *payload, uint16_t len, std::vec
 
 void RM4RF::release_pin_() {
   // Hand the data pin back to the receive path. pinMode() on RTL8720C removes the pin's IRQ, so the
-  // remote_receiver has to re-attach its interrupt (its setup() is idempotent: no allocations).
+  // remote_receiver has to re-attach its interrupt. Upstream setup() allocates a new buffer on every
+  // call; components/remote_receiver (temporary override) makes it allocate only once.
   this->data_pin_->pin_mode(gpio::FLAG_INPUT);
   if (this->receiver_ != nullptr)
     this->receiver_->setup();
@@ -105,11 +106,17 @@ void RM4RF::setup() {
   }
   // The RF module powers up already receiving and floods PA20 with noise; the stock firmware sends
   // STOP ~3 s after boot. Do the same (or switch to our RX config) once the module has booted.
-  this->set_timeout("boot", 1000, [this]() {
+  // 1 s was too early: the module silently ignored the RX config and stayed deaf. Wait 3 s like stock,
+  // then send it again at 6 s in case the first was lost.
+  this->set_timeout("boot", 3000, [this]() {
     if (this->receive_)
       this->start_rx(this->frequency_);
     else
       this->stop();
+  });
+  this->set_timeout("boot2", 6000, [this]() {
+    if (this->receive_)
+      this->start_rx(this->frequency_);
   });
 }
 

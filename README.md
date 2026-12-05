@@ -114,6 +114,45 @@ Or from lambdas: `id(rf).transmit_broadlink("b64:...")`, `id(rf).transmit_raw(ti
   315/433, so expect less range far from those.
 - The RF module boots in receive mode and floods PA20 with noise; the component sends STOP at boot (like the stock
   firmware) unless `receive: true`.
+- `components/remote_receiver` is a **temporary override** of ESPHome's `remote_receiver` (copied from 2026.11.2,
+  only `remote_receiver.cpp` changed). Upstream allocates a new buffer every time `setup()` runs, and `rm4_rf` has
+  to re-run it after each transmission (on RTL8720C `pinMode()` drops the pin's IRQ), so every RF send leaked
+  `buffer_size` bytes. It also fixes two upstream reader bugs that replayed stale packets after a buffer overflow or
+  an unterminated packet (old codes decoded again for seconds, or forever). If your ESPHome version differs a lot,
+  diff it against upstream first.
+- Remotes that rc_switch can't decode (e.g. Manchester-coded doorbells) can be matched in `on_raw`. Example: a
+  doorbell with a 500 us half-bit, turned into a string of half-bits and matched on its preamble end + first data
+  bits (take the pattern from your own `on_raw` logs):
+
+  ```yaml
+  remote_receiver:
+    - id: rf_rx
+      # ...
+      idle: 4ms             # a gap shorter than the default 6 ms ended this doorbell's packets
+      buffer_size: 16384
+      on_raw:
+        - lambda: |-
+            if (x.size() < 30) return;
+            std::string u;  // '1' / '0' per 500 us of high / low
+            for (size_t i = 0; i + 1 < x.size(); i++) {
+              uint32_t n = ((uint32_t) std::abs(x[i]) + 250) / 500;
+              if (n < 1 || n > 2) break;
+              u.append(n, x[i] > 0 ? '1' : '0');
+            }
+            const size_t pos = u.find("0101011001010110010100101");
+            if (pos == std::string::npos || pos > 40) return;
+            static uint32_t last = 0;  // one event per press
+            if (last != 0 && millis() - last < 3000) { last = millis(); return; }
+            last = millis();
+            id(doorbell).trigger("pressed");
+
+  event:
+    - platform: template
+      id: doorbell
+      name: "Doorbell"
+      device_class: doorbell
+      event_types: [pressed]
+  ```
 - **Build note:** after copying the board files, delete `.esphome/build/<name>/` (or at least `esphome_pch.h.gch`) and the
   PlatformIO ccache — ccache plus ESPHome's precompiled header can keep serving objects built with the old board header
   (symptom: `uart is marked FAILED: SoftwareSerial is not implemented for this chip`).

@@ -123,7 +123,10 @@ rm4_rf:
 switch:
   - platform: template
     name: "RF receive"
-    optimistic: true
+    # Reflect the component state. An optimistic switch restores OFF at boot and its turn_off action
+    # disabled RX, so receive: true never took effect.
+    lambda: 'return id(rf).get_receive();'
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: |-
           id(rf).set_receive(true);

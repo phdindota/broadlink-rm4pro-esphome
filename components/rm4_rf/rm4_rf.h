@@ -47,6 +47,7 @@ class RM4RF : public Component, public uart::UARTDevice {
   int read_rssi();
 
   float get_frequency() const { return this->frequency_; }
+  bool get_receive() const { return this->receive_; }
 
  protected:
   bool load_config_(float mhz, bool tx, uint8_t *channel);
